@@ -10,7 +10,9 @@ use std::path::PathBuf;
 pub enum Request {
     GetConfig,
     /// Apply a batch of changes atomically.
-    Apply { changes: Vec<Change> },
+    Apply {
+        changes: Vec<Change>,
+    },
     Undo,
 }
 
@@ -34,10 +36,9 @@ mod tests {
 
     #[test]
     fn request_json_shape() {
-        let r: Request = serde_json::from_str(
-            r#"{"request":"apply","changes":[{"op":"set_gaps","gaps":4}]}"#,
-        )
-        .unwrap();
+        let r: Request =
+            serde_json::from_str(r#"{"request":"apply","changes":[{"op":"set_gaps","gaps":4}]}"#)
+                .unwrap();
         assert_eq!(r, Request::Apply { changes: vec![Change::SetGaps { gaps: 4 }] });
     }
 }

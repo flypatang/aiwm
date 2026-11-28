@@ -6,6 +6,10 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+
+pub mod layout;
 
 /// The complete window manager configuration. `Default` is the zero-config
 /// experience: aiwm must be fully usable without any user changes.
@@ -93,14 +97,20 @@ pub struct KeyBinding {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
-    Spawn { command: String },
+    Spawn {
+        command: String,
+    },
     CloseWindow,
     FocusNext,
     FocusPrevious,
     SwapMain,
     ToggleFloating,
-    Workspace { index: u32 },
-    MoveToWorkspace { index: u32 },
+    Workspace {
+        index: u32,
+    },
+    MoveToWorkspace {
+        index: u32,
+    },
     /// Opens the natural-language prompt.
     AskAi,
 }
@@ -239,6 +249,43 @@ impl Config {
     }
 }
 
+/// Default config location: `$XDG_CONFIG_HOME/aiwm/config.json`, falling back
+/// to `~/.config/aiwm/config.json`.
+pub fn config_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("aiwm").join("config.json"))
+}
+
+impl Config {
+    /// Loads a config from `path`. A missing file yields the defaults, so a
+    /// fresh install needs no config at all.
+    pub fn load(path: &Path) -> io::Result<Config> {
+        match std::fs::read_to_string(path) {
+            Ok(s) => {
+                serde_json::from_str(&s).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Writes the config atomically (temp file and rename) so a crash never
+    /// leaves a truncated file behind.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        let mut json = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
+        json.push(b'\n');
+        std::fs::write(&tmp, json)?;
+        std::fs::rename(&tmp, path)
+    }
+}
+
 /// Keeps applied configs so changes can be undone.
 #[derive(Debug, Default)]
 pub struct History {
@@ -286,9 +333,7 @@ mod tests {
     fn rejects_bad_values() {
         let c = Config::default();
         assert!(c.apply(&Change::SetMainRatio { ratio: 1.5 }).is_err());
-        assert!(c
-            .apply(&Change::SetBorderColor { focused: true, color: "red".into() })
-            .is_err());
+        assert!(c.apply(&Change::SetBorderColor { focused: true, color: "red".into() }).is_err());
     }
 
     #[test]
@@ -303,6 +348,17 @@ mod tests {
         assert_eq!(h.current().layout.gaps, 12);
         h.undo().unwrap();
         assert_eq!(h.current().layout.gaps, 6);
+    }
+
+    #[test]
+    fn load_missing_is_default_and_save_roundtrips() {
+        let dir = std::env::temp_dir().join(format!("aiwm-test-{}", std::process::id()));
+        let path = dir.join("nested").join("config.json");
+        assert_eq!(Config::load(&path).unwrap(), Config::default());
+        let c = Config::default().apply(&Change::SetGaps { gaps: 20 }).unwrap();
+        c.save(&path).unwrap();
+        assert_eq!(Config::load(&path).unwrap(), c);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

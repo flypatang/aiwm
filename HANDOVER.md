@@ -36,14 +36,36 @@ See `README.md` for the diagram. In short:
   the previous value.
 - Initial scaffold is committed on `main`.
 
+## Built and verified (2026-11-28, second session)
+
+- Config persistence: `Config::load`/`save` and `config_path()` in
+  `aiwm-config`. The daemon loads at startup and saves (atomically) after every
+  successful apply/undo. A corrupt file is renamed to `config.json.bad`.
+  Undo history is in memory only and does not survive a restart.
+- `aiwm_config::layout::arrange`: pure tile/monocle/floating geometry with
+  gaps, ready for the river client to call. Unit tested.
+- `aiwm_agent::Ollama` backend (`/api/chat`, ureq without TLS, temperature 0),
+  configured by `OLLAMA_HOST` and `AIWM_MODEL` (default `qwen2.5:3b`). The
+  system prompt now spells out the exact JSON shape of every op and action,
+  and a test checks those examples parse.
+- `aiwmctl ask [--yes] <request>`: fetches config, plans with Ollama, prints
+  proposed changes and asks y/N before applying. `bind` to `spawn` is called
+  out because it means a command runs on key press. Without a TTY it refuses
+  unless `--yes` is given.
+- CI at `.github/workflows/ci.yml` (fmt, build, test, clippy with
+  `-D warnings`). `rustfmt.toml` keeps the compact style.
+- 14 tests pass, clippy clean. End-to-end smoke test against a fake Ollama
+  server covered ask, confirmation, persistence across restart, a corrupt
+  config and Ollama being down. Not yet tried against a real model.
+- Gotcha: Unix socket paths are limited to 108 bytes, so a long
+  `XDG_RUNTIME_DIR` (e.g. a deep temp dir) fails with "shorter than SUN_LEN".
+
 ## Not built yet
 
 - The river protocol client in `aiwm`. The XML files go in `protocols/`, and
   `wayland-client` with `wayland-scanner` is the likely approach. Tiling layout
   and keybindings are part of this.
-- Config persistence under `$XDG_CONFIG_HOME/aiwm/config.json`.
-- A real LLM backend (Ollama or llama.cpp HTTP) and wiring it so the agent can
-  call the daemon.
+- A llama.cpp backend (Ollama is done).
 - The prompt UI on `Super+A`.
 - river, ollama and llama.cpp are not installed on this PC.
 
@@ -71,8 +93,10 @@ amend before the first push with `git rebase --root --exec 'git commit --amend -
 1. Create and push the repo (see the command above).
 2. Install river (0.4 or newer) and fetch `river-window-management-v1.xml`
    into `protocols/`.
-3. Implement the river client in `aiwm` with a basic tile layout driven by
-   `Config`.
-4. Add an Ollama backend to `aiwm-agent` and an `aiwmctl ask "<text>"`
-   command.
-5. Persist the config and add CI (build, test and clippy).
+3. Implement the river client in `aiwm`, using `layout::arrange` for
+   geometry. The daemon will need an event loop that handles both the Wayland
+   fd and the IPC socket (today the socket loop is blocking).
+4. Install Ollama, pull a small model, and try `aiwmctl ask` for real; tune
+   the system prompt from what the model gets wrong.
+5. Prompt UI on `Super+A` (could shell out to `fuzzel --dmenu` or similar,
+   then run the same path as `aiwmctl ask`).
