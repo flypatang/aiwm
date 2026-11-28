@@ -69,29 +69,16 @@ See `README.md` for the diagram. In short:
 - The prompt UI on `Super+A`.
 - river, ollama and llama.cpp are not installed on this PC.
 
-## Pending: GitHub repo not created yet
+## Repo and identity
 
-Claude Code's auto-mode classifier blocked creating the public repo. Run this
-from the repo root:
-
-```sh
-gh repo create flypatang/aiwm --public \
-  --description "Zero-configuration Wayland window manager for river, configured by talking to a local AI" \
-  --source . --remote origin --push
-```
-
-`gh` is already logged in as flypatang.
-
-## Git identity issue
-
-`git config user.email` on this PC is the literal string `email`, so the
-existing commits have that as the author email. If you change it, you can
-amend before the first push with `git rebase --root --exec 'git commit --amend --no-edit --reset-author'`.
+Public at https://github.com/flypatang/aiwm, CI green. The git author email is
+deliberately the literal string `email` so the user's address stays private.
+Do not change it or rewrite history.
 
 ## Suggested next steps
 
-1. Create and push the repo (see the command above).
-2. Install river (0.4 or newer) and fetch `river-window-management-v1.xml`
+1. (Done) Repo created and pushed.
+2. Install river (Arch `extra` has 0.5.0) and fetch `river-window-management-v1.xml`
    into `protocols/`.
 3. Implement the river client in `aiwm`, using `layout::arrange` for
    geometry. The daemon will need an event loop that handles both the Wayland
