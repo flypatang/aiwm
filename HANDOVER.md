@@ -45,7 +45,7 @@ See `README.md` for the diagram. In short:
 - `aiwm_config::layout::arrange`: pure tile/monocle/floating geometry with
   gaps, ready for the river client to call. Unit tested.
 - `aiwm_agent::Ollama` backend (`/api/chat`, ureq without TLS, temperature 0),
-  configured by `OLLAMA_HOST` and `AIWM_MODEL` (default `qwen2.5:3b`). The
+  configured by `OLLAMA_HOST` and `AIWM_MODEL` (default `qwen2.5`, the 7B model). The
   system prompt now spells out the exact JSON shape of every op and action,
   and a test checks those examples parse.
 - `aiwmctl ask [--yes] <request>`: fetches config, plans with Ollama, prints
@@ -60,14 +60,44 @@ See `README.md` for the diagram. In short:
 - Gotcha: Unix socket paths are limited to 108 bytes, so a long
   `XDG_RUNTIME_DIR` (e.g. a deep temp dir) fails with "shorter than SUN_LEN".
 
+## Real-model results (2026-11-29)
+
+River 0.5.2, Ollama 0.40.18 with CUDA and `qwen2.5` (7B) are installed on the
+PC. `river-window-management-v1.xml` and `river-xkb-bindings-v1.xml` are
+vendored into `protocols/` from `/usr/share/river-protocols/stable/` (MIT) so
+CI can build without river.
+
+`scripts/eval-ask.sh [model]` runs 11 sample requests, each against a fresh
+daemon. With qwen2.5 7B all 11 now produce correct changes, in about 1-4 s
+each after the model has loaded. What it took to get there:
+
+- Without constrained output the model sometimes dropped the braces around
+  each change (`["op":"unbind","keys":"Super+F"]`). The fix is Ollama
+  structured output: `response_schema()` is passed as `format`, and the reply
+  is now `{"changes":[...]}`.
+- The schema must be exact (one `anyOf` variant per op, with required fields
+  and `maxItems`). A loose schema made the model repeat `{"op":"unbind"}`
+  without `keys`.
+- Key order matters: the discriminator (`op`, `type`) must come first in each
+  variant, or the model has to commit to a variant before it has decided what
+  change to make, and answers degrade badly. serde_json therefore has
+  `preserve_order` enabled in aiwm-agent, and a test checks the order.
+- Concrete examples in the system prompt leaked into answers (an unrequested
+  firefox rule), so the prompt now uses placeholders (APP, KEYS, COMMAND).
+- "open a terminal" now reuses the Super+Return command (ghostty by default)
+  instead of guessing gnome-terminal.
+- If a reply does not parse or validate, the error goes back to the model
+  for one retry. `AIWM_DEBUG=1` prints raw model output.
+
+Default terminal is now ghostty (user preference), not foot.
+
 ## Not built yet
 
-- The river protocol client in `aiwm`. The XML files go in `protocols/`, and
+- The river protocol client in `aiwm`. The XML files are in `protocols/`;
   `wayland-client` with `wayland-scanner` is the likely approach. Tiling layout
   and keybindings are part of this.
 - A llama.cpp backend (Ollama is done).
 - The prompt UI on `Super+A`.
-- river, ollama and llama.cpp are not installed on this PC.
 
 ## Repo and identity
 
@@ -78,12 +108,10 @@ Do not change it or rewrite history.
 ## Suggested next steps
 
 1. (Done) Repo created and pushed.
-2. Install river (Arch `extra` has 0.5.0) and fetch `river-window-management-v1.xml`
-   into `protocols/`.
+2. (Done) river, ollama and ollama-cuda installed; protocol XMLs vendored.
 3. Implement the river client in `aiwm`, using `layout::arrange` for
    geometry. The daemon will need an event loop that handles both the Wayland
    fd and the IPC socket (today the socket loop is blocking).
-4. Install Ollama, pull a small model, and try `aiwmctl ask` for real; tune
-   the system prompt from what the model gets wrong.
+4. Keep growing `scripts/eval-ask.sh` with requests that fail in real use.
 5. Prompt UI on `Super+A` (could shell out to `fuzzel --dmenu` or similar,
    then run the same path as `aiwmctl ask`).

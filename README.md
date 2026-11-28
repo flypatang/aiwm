@@ -45,7 +45,7 @@ aiwmctl undo
 ```
 
 `ask` uses a local [Ollama](https://ollama.com) server. Set `OLLAMA_HOST`
-(default `127.0.0.1:11434`) and `AIWM_MODEL` (default `qwen2.5:3b`). Proposed
+(default `127.0.0.1:11434`) and `AIWM_MODEL` (default `qwen2.5`, the 7B model). Proposed
 changes are always shown before they apply, and binding a key to launch a
 command is called out explicitly. `--yes` skips the prompt.
 

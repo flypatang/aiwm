@@ -118,7 +118,7 @@ pub enum Action {
 fn default_bindings() -> Vec<KeyBinding> {
     let b = |keys: &str, action| KeyBinding { keys: keys.into(), action };
     let mut v = vec![
-        b("Super+Return", Action::Spawn { command: "foot".into() }),
+        b("Super+Return", Action::Spawn { command: "ghostty".into() }),
         b("Super+Q", Action::CloseWindow),
         b("Super+J", Action::FocusNext),
         b("Super+K", Action::FocusPrevious),
