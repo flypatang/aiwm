@@ -121,13 +121,16 @@ Default terminal is now ghostty (user preference), not foot.
   on `Super+Shift+E`. `Super+Space` is now spelled `Super+space`.
 - `AIWM_DEBUG=1` logs every command sent to river.
 - `scripts/river-smoke.sh` runs aiwm in a headless river
-  (`WLR_BACKENDS=headless WLR_RENDERER=pixman`) with foot windows and drives
-  every action via `aiwmctl run`. All pass with no protocol errors, and 26
-  key bindings register on the seat.
+  (`WLR_BACKENDS=headless WLR_RENDERER=pixman`) with foot windows, drives
+  every action via `aiwmctl` and real key presses via `wtype` (installed
+  2026-11-29), and checks each step's log for the expected command. Exits
+  non-zero on failure; `-v` prints the full log. All 19 steps pass.
+- foot logs "keyboard_leave without keyboard_enter" during wtype runs; likely
+  wtype creating a fresh virtual keyboard per call. Watch for it on real
+  hardware.
 
-Not verified: actual key presses (headless river has no keyboard; `wtype`
-would allow it but is not installed). The user should try it on real
-hardware with `river -c aiwm`.
+Not verified yet: real hardware and ghostty (needs a GPU; the smoke test
+rebinds Super+Return to foot).
 
 ## Not built yet
 
