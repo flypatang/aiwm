@@ -9,7 +9,11 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub mod keys;
 pub mod layout;
+
+/// Workspaces are numbered 1 to this.
+pub const WORKSPACES: u32 = 9;
 
 /// The complete window manager configuration. `Default` is the zero-config
 /// experience: aiwm must be fully usable without any user changes.
@@ -113,6 +117,8 @@ pub enum Action {
     },
     /// Opens the natural-language prompt.
     AskAi,
+    /// Ends the Wayland session (exits river).
+    ExitSession,
 }
 
 fn default_bindings() -> Vec<KeyBinding> {
@@ -122,9 +128,10 @@ fn default_bindings() -> Vec<KeyBinding> {
         b("Super+Q", Action::CloseWindow),
         b("Super+J", Action::FocusNext),
         b("Super+K", Action::FocusPrevious),
-        b("Super+Space", Action::SwapMain),
+        b("Super+space", Action::SwapMain),
         b("Super+F", Action::ToggleFloating),
         b("Super+A", Action::AskAi),
+        b("Super+Shift+E", Action::ExitSession),
     ];
     for i in 1..=9 {
         v.push(b(&format!("Super+{i}"), Action::Workspace { index: i }));
@@ -175,6 +182,35 @@ fn validate_color(c: &str) -> Result<(), ValidationError> {
     }
 }
 
+fn validate_workspace(index: u32) -> Result<(), ValidationError> {
+    if (1..=WORKSPACES).contains(&index) {
+        Ok(())
+    } else {
+        invalid(format!("workspace must be between 1 and {WORKSPACES}"))
+    }
+}
+
+fn validate_action(action: &Action) -> Result<(), ValidationError> {
+    match action {
+        Action::Spawn { command } if command.trim().is_empty() => {
+            invalid("spawn command must not be empty")
+        }
+        Action::Workspace { index } | Action::MoveToWorkspace { index } => {
+            validate_workspace(*index)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Compares key strings by their canonical form, so "super+q" matches
+/// "Super+Q". Unparseable strings (e.g. from a hand-edited file) compare raw.
+fn same_keys(a: &str, b: &str) -> bool {
+    match (keys::canonical(a), keys::canonical(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
 impl Config {
     /// Returns a new config with `change` applied, or an error if the change
     /// is invalid. `self` is left untouched so callers can keep history.
@@ -219,6 +255,9 @@ impl Config {
                 if rule.app_id.trim().is_empty() {
                     return invalid("rule app_id must not be empty");
                 }
+                if let Some(ws) = rule.workspace {
+                    validate_workspace(ws)?;
+                }
                 next.rules.retain(|r| r.app_id != rule.app_id);
                 next.rules.push(rule.clone());
             }
@@ -230,15 +269,14 @@ impl Config {
                 }
             }
             Change::Bind { binding } => {
-                if binding.keys.trim().is_empty() {
-                    return invalid("binding keys must not be empty");
-                }
-                next.bindings.retain(|b| b.keys != binding.keys);
-                next.bindings.push(binding.clone());
+                let keys = keys::canonical(&binding.keys).map_err(ValidationError)?;
+                validate_action(&binding.action)?;
+                next.bindings.retain(|b| !same_keys(&b.keys, &keys));
+                next.bindings.push(KeyBinding { keys, action: binding.action.clone() });
             }
             Change::Unbind { keys } => {
                 let before = next.bindings.len();
-                next.bindings.retain(|b| &b.keys != keys);
+                next.bindings.retain(|b| !same_keys(&b.keys, keys));
                 if next.bindings.len() == before {
                     return invalid(format!("no binding for {keys:?}"));
                 }
@@ -287,7 +325,7 @@ impl Config {
 }
 
 /// Keeps applied configs so changes can be undone.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct History {
     current: Config,
     past: Vec<Config>,
@@ -359,6 +397,33 @@ mod tests {
         c.save(&path).unwrap();
         assert_eq!(Config::load(&path).unwrap(), c);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn default_bindings_parse() {
+        for b in &Config::default().bindings {
+            assert_eq!(keys::canonical(&b.keys).unwrap(), b.keys, "non-canonical default");
+        }
+    }
+
+    #[test]
+    fn bind_canonicalizes_and_validates() {
+        let spawn = |keys: &str| Change::Bind {
+            binding: KeyBinding {
+                keys: keys.into(),
+                action: Action::Spawn { command: "x".into() },
+            },
+        };
+        let c = Config::default().apply(&spawn("super+q")).unwrap();
+        // Replaced the existing Super+Q binding instead of adding a duplicate.
+        assert_eq!(c.bindings.len(), Config::default().bindings.len());
+        assert!(c.bindings.iter().any(|b| b.keys == "Super+Q"));
+        assert!(c.apply(&Change::Unbind { keys: "SUPER+q".into() }).is_ok());
+        assert!(c.apply(&spawn("Super+Banana")).is_err());
+        let ws = Change::Bind {
+            binding: KeyBinding { keys: "Super+0".into(), action: Action::Workspace { index: 10 } },
+        };
+        assert!(c.apply(&ws).is_err());
     }
 
     #[test]

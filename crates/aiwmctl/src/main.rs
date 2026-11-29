@@ -4,6 +4,7 @@
 //!   aiwmctl get
 //!   aiwmctl undo
 //!   aiwmctl apply '<json array of changes>'
+//!   aiwmctl run '<json action>'      e.g. '{"type":"workspace","index":2}'
 //!   aiwmctl ask [--yes] <natural language request>
 //!
 //! `ask` uses a local Ollama server (`OLLAMA_HOST`, model from `AIWM_MODEL`).
@@ -15,7 +16,8 @@ use std::io::{BufRead, BufReader, IsTerminal, Write};
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: aiwmctl get | undo | apply '<json>' | ask [--yes] <request>";
+const USAGE: &str =
+    "usage: aiwmctl get | undo | apply '<json changes>' | run '<json action>' | ask [--yes] <request>";
 
 enum Command {
     Send(Request),
@@ -30,6 +32,11 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             let json = args.get(1).ok_or("apply needs a JSON array of changes")?;
             let changes = serde_json::from_str(json).map_err(|e| e.to_string())?;
             Ok(Command::Send(Request::Apply { changes }))
+        }
+        Some("run") => {
+            let json = args.get(1).ok_or("run needs a JSON action")?;
+            let action = serde_json::from_str(json).map_err(|e| e.to_string())?;
+            Ok(Command::Send(Request::Run { action }))
         }
         Some("ask") => {
             let mut rest = &args[1..];
@@ -47,7 +54,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
     }
 }
 
-fn send(req: &Request) -> Result<Config, String> {
+fn send(req: &Request) -> Result<Response, String> {
     let path = socket_path();
     let mut stream = UnixStream::connect(&path)
         .map_err(|e| format!("cannot connect to {}: {e}", path.display()))?;
@@ -57,8 +64,15 @@ fn send(req: &Request) -> Result<Config, String> {
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line).map_err(|e| e.to_string())?;
     match serde_json::from_str::<Response>(&line).map_err(|e| e.to_string())? {
-        Response::Config { config } => Ok(config),
         Response::Error { message } => Err(message),
+        resp => Ok(resp),
+    }
+}
+
+fn get_config() -> Result<Config, String> {
+    match send(&Request::GetConfig)? {
+        Response::Config { config } => Ok(config),
+        other => Err(format!("unexpected response {other:?}")),
     }
 }
 
@@ -90,7 +104,7 @@ fn confirm() -> Result<bool, String> {
 }
 
 fn ask(request: &str, yes: bool) -> Result<(), String> {
-    let config = send(&Request::GetConfig)?;
+    let config = get_config()?;
     let changes = aiwm_agent::plan(&Ollama::from_env(), &config, request)?;
     if changes.is_empty() {
         eprintln!("Nothing to change.");
@@ -115,7 +129,10 @@ fn ask(request: &str, yes: bool) -> Result<(), String> {
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match parse_args(&args)? {
-        Command::Send(req) => print_config(&send(&req)?),
+        Command::Send(req) => match send(&req)? {
+            Response::Config { config } => print_config(&config),
+            _ => Ok(()),
+        },
         Command::Ask { request, yes } => ask(&request, yes),
     }
 }

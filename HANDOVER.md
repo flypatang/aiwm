@@ -91,13 +91,52 @@ each after the model has loaded. What it took to get there:
 
 Default terminal is now ghostty (user preference), not foot.
 
+## River client (2026-11-29)
+
+`crates/aiwm` now manages windows under river (tested with river 0.5.2):
+
+- `wm.rs`: all policy in a pure `Model` (no Wayland types). The river layer
+  feeds it events and, on `manage_start` / `render_start`, executes the
+  `ManageCmd` / `RenderCmd` lists it returns. Unit tested.
+- `river.rs`: protocol glue plus the event loop, which polls the Wayland fd
+  and the IPC socket together (`rustix::event::poll`, 1 s timeout to reap
+  spawned children). Window/output ids are the Wayland protocol ids.
+- `protocol.rs`: `wayland-scanner` bindings for the vendored XMLs (needs the
+  `bitflags` crate as a direct dependency).
+- `ipc.rs`: socket handling. A config change calls `manage_dirty` so river
+  starts a manage sequence that applies it live.
+- Without river (no compositor, or no `river_window_manager_v1` global),
+  aiwm serves the config only, so `aiwmctl` and `scripts/eval-ask.sh` still
+  work.
+- Features: tile/monocle/floating layouts, gaps, borders (drawn outside the
+  content, so tiled content is shrunk by the border width), workspaces 1-9,
+  window rules (applied once when a window first appears), dialogs (windows
+  with a parent) float centered, fullscreen requests, focus on click, SSD
+  requested for every window that supports it.
+- `aiwmctl run '<action json>'` runs any action over IPC (new
+  `Request::Run`, `Response::Ok`).
+- Config: key strings are parsed and canonicalized (`keys.rs`, pure-Rust
+  keysym table), so invalid keys are rejected and `super+q` replaces
+  `Super+Q`. Workspace indexes are validated 1-9. New `exit_session` action
+  on `Super+Shift+E`. `Super+Space` is now spelled `Super+space`.
+- `AIWM_DEBUG=1` logs every command sent to river.
+- `scripts/river-smoke.sh` runs aiwm in a headless river
+  (`WLR_BACKENDS=headless WLR_RENDERER=pixman`) with foot windows and drives
+  every action via `aiwmctl run`. All pass with no protocol errors, and 26
+  key bindings register on the seat.
+
+Not verified: actual key presses (headless river has no keyboard; `wtype`
+would allow it but is not installed). The user should try it on real
+hardware with `river -c aiwm`.
+
 ## Not built yet
 
-- The river protocol client in `aiwm`. The XML files are in `protocols/`;
-  `wayland-client` with `wayland-scanner` is the likely approach. Tiling layout
-  and keybindings are part of this.
+- Multiple outputs: only the first output is tiled; windows on others are
+  not arranged.
+- The prompt UI on `Super+A` (currently logs a notice).
+- Pointer move/resize of floating windows, maximize, minimize.
+- Window rules only apply when a window first appears, not retroactively.
 - A llama.cpp backend (Ollama is done).
-- The prompt UI on `Super+A`.
 
 ## Repo and identity
 
@@ -109,9 +148,8 @@ Do not change it or rewrite history.
 
 1. (Done) Repo created and pushed.
 2. (Done) river, ollama and ollama-cuda installed; protocol XMLs vendored.
-3. Implement the river client in `aiwm`, using `layout::arrange` for
-   geometry. The daemon will need an event loop that handles both the Wayland
-   fd and the IPC socket (today the socket loop is blocking).
+3. (Done) River client. Next: user tests on real hardware; fix what they hit.
 4. Keep growing `scripts/eval-ask.sh` with requests that fail in real use.
-5. Prompt UI on `Super+A` (could shell out to `fuzzel --dmenu` or similar,
+5. Multiple monitors (one workspace per output).
+6. Prompt UI on `Super+A` (could shell out to `fuzzel --dmenu` or similar,
    then run the same path as `aiwmctl ask`).

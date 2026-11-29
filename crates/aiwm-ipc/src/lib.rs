@@ -1,7 +1,7 @@
 //! IPC protocol spoken over a Unix socket between the `aiwm` daemon and its
 //! clients (`aiwm-agent`, `aiwmctl`). Messages are newline-delimited JSON.
 
-use aiwm_config::{Change, Config};
+use aiwm_config::{Action, Change, Config};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -14,12 +14,17 @@ pub enum Request {
         changes: Vec<Change>,
     },
     Undo,
+    /// Run an action as if its key binding had been pressed.
+    Run {
+        action: Action,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "response", rename_all = "snake_case")]
 pub enum Response {
     Config { config: Config },
+    Ok,
     Error { message: String },
 }
 

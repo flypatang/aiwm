@@ -10,9 +10,9 @@ to a local AI in natural language.
 There is no config file to learn. aiwm works out of the box, and every change
 you ask for is turned into a validated, undoable edit to a typed config.
 
-**Status:** early. The config schema, persistence, tiling geometry, IPC and an
-Ollama-backed `aiwmctl ask` work; the river protocol client is not implemented
-yet, so aiwm does not manage windows yet.
+**Status:** early but usable. aiwm tiles windows under river, has workspaces,
+floating and fullscreen windows, key bindings, and an Ollama-backed
+`aiwmctl ask`. Only the first monitor is managed so far.
 
 ## Architecture
 
@@ -31,18 +31,42 @@ aiwmctl ──▶ aiwm (daemon) ◀──▶ river (river-window-management-v1)
 | `aiwm-config` | Typed config schema, zero-config defaults, validation, undo history |
 | `aiwm-ipc` | Newline-delimited JSON protocol over `$XDG_RUNTIME_DIR/aiwm-$WAYLAND_DISPLAY.sock` |
 | `aiwm-agent` | Turns natural language into `Change`s via a local model, validated before use |
-| `aiwmctl` | CLI client (`get`, `undo`, `apply '<json>'`, `ask <request>`) |
+| `aiwmctl` | CLI client (`get`, `undo`, `apply '<json>'`, `run '<action>'`, `ask <request>`) |
 
 The model never writes files or runs commands directly. It can only propose
 `Change`s from a fixed vocabulary, which are validated and applied atomically.
 
+## Running
+
+From a TTY:
+
+```sh
+river -c aiwm
+```
+
+Default keys (all changeable by asking):
+
+| Keys | Action |
+|------|--------|
+| `Super+Return` | open a terminal (ghostty) |
+| `Super+Q` | close window |
+| `Super+J` / `Super+K` | focus next / previous |
+| `Super+space` | swap with the main window |
+| `Super+F` | toggle floating |
+| `Super+1`..`9` | go to workspace |
+| `Super+Shift+1`..`9` | move window to workspace |
+| `Super+Shift+E` | exit river |
+
 ## Talking to it
 
 ```sh
-aiwm &                                   # the daemon
 aiwmctl ask make the gaps a bit smaller  # shows proposed changes, asks y/N
 aiwmctl undo
+aiwmctl run '{"type":"workspace","index":2}'   # trigger any action, e.g. from a bar
 ```
+
+Outside river, `aiwm` still serves the config over its socket, so `aiwmctl`
+can be tried from any session.
 
 `ask` uses a local [Ollama](https://ollama.com) server. Set `OLLAMA_HOST`
 (default `127.0.0.1:11434`) and `AIWM_MODEL` (default `qwen2.5`, the 7B model). Proposed
@@ -58,6 +82,8 @@ moved aside to `config.json.bad`.
 ```sh
 cargo build
 cargo test
+scripts/river-smoke.sh   # drives aiwm in a headless river (needs river, foot)
+scripts/eval-ask.sh      # sample requests against a real Ollama model
 ```
 
 Running requires river 0.4 or newer (which delegates window management to a
@@ -65,7 +91,8 @@ separate client) and, for AI features, a local model server.
 
 ## Roadmap
 
-- [ ] river-window-management-v1 client (tile geometry is done in `aiwm_config::layout`)
+- [x] river-window-management-v1 client: tile/monocle/floating, workspaces, fullscreen, key bindings
+- [ ] Multiple monitors (only the first output is managed today)
 - [x] Config persistence under `$XDG_CONFIG_HOME/aiwm/`
 - [x] Ollama backend for `aiwm-agent`
 - [ ] llama.cpp backend

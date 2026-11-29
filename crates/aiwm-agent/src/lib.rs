@@ -31,7 +31,8 @@ an \"op\" field. Allowed CHANGE objects:
 ACTION is one of {\"type\":\"spawn\",\"command\":COMMAND}, {\"type\":\"close_window\"}, \
 {\"type\":\"focus_next\"}, {\"type\":\"focus_previous\"}, {\"type\":\"swap_main\"}, \
 {\"type\":\"toggle_floating\"}, {\"type\":\"workspace\",\"index\":N}, \
-{\"type\":\"move_to_workspace\",\"index\":N}, {\"type\":\"ask_ai\"}.
+{\"type\":\"move_to_workspace\",\"index\":N} (N 1-9), {\"type\":\"ask_ai\"}, \
+{\"type\":\"exit_session\"}.
 APP is a Wayland app id such as \"mpv\", KEYS looks like \"Super+Shift+X\", \
 COMMAND is a shell command.
 Rules:
@@ -74,7 +75,7 @@ pub fn response_schema() -> serde_json::Value {
     let action = json!({ "anyOf": [
         obj(&[("type", json!({ "const": "spawn" }), true), ("command", string(), true)]),
         obj(&[("type", json!({ "enum": ["close_window", "focus_next", "focus_previous",
-            "swap_main", "toggle_floating", "ask_ai"] }), true)]),
+            "swap_main", "toggle_floating", "ask_ai", "exit_session"] }), true)]),
         obj(&[("type", json!({ "enum": ["workspace", "move_to_workspace"] }), true),
               ("index", int(), true)]),
     ]});

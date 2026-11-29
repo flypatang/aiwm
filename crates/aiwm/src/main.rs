@@ -1,70 +1,55 @@
 //! aiwm: a zero-configuration window manager for the river compositor.
 //!
 //! aiwm runs as a river window manager client (river-window-management-v1)
-//! and serves its live configuration over a Unix socket.
-//!
-//! Status: scaffold. The IPC server and config persistence work; the river
-//! protocol client is TODO.
+//! and serves its live configuration over a Unix socket. Without river it
+//! still serves the config, so `aiwmctl` can be tried anywhere.
 
-use aiwm_config::{config_path, Config, History};
-use aiwm_ipc::{socket_path, Request, Response};
-use std::io::{BufRead, BufReader, Write};
+mod ipc;
+mod protocol;
+mod river;
+mod wm;
+
+use aiwm_config::{config_path, History};
+use aiwm_ipc::socket_path;
 use std::os::unix::net::UnixListener;
-use std::path::Path;
+use std::process::ExitCode;
 
-/// Loads the persisted config. A broken file is moved aside rather than
-/// overwritten, and aiwm falls back to the defaults.
-fn load_config(path: &Path) -> Config {
-    match Config::load(path) {
-        Ok(c) => c,
-        Err(e) => {
-            let bad = path.with_extension("json.bad");
-            eprintln!("aiwm: cannot load {}: {e}; moved to {}", path.display(), bad.display());
-            let _ = std::fs::rename(path, &bad);
-            Config::default()
-        }
-    }
-}
-
-fn handle(history: &mut History, store: Option<&Path>, req: Request) -> Response {
-    let mutates = !matches!(req, Request::GetConfig);
-    let result = match req {
-        Request::GetConfig => Ok(history.current().clone()),
-        Request::Apply { changes } => history.apply(&changes).cloned().map_err(|e| e.to_string()),
-        Request::Undo => history.undo().cloned().ok_or_else(|| "nothing to undo".to_string()),
-    };
-    if let (true, Ok(config), Some(path)) = (mutates, &result, store) {
-        if let Err(e) = config.save(path) {
-            eprintln!("aiwm: cannot save {}: {e}", path.display());
-        }
-    }
-    match result {
-        Ok(config) => Response::Config { config },
-        Err(message) => Response::Error { message },
-    }
-}
-
-fn main() -> std::io::Result<()> {
+fn run() -> Result<(), String> {
     let store = config_path();
-    let config = store.as_deref().map(load_config).unwrap_or_default();
+    let config = store.as_deref().map(ipc::load_config).unwrap_or_default();
     let mut history = History::new(config);
-    // TODO: connect to river via river-window-management-v1 and drive layout.
 
     let path = socket_path();
     let _ = std::fs::remove_file(&path);
-    let listener = UnixListener::bind(&path)?;
+    let listener =
+        UnixListener::bind(&path).map_err(|e| format!("cannot bind {}: {e}", path.display()))?;
     eprintln!("aiwm: listening on {}", path.display());
 
-    for stream in listener.incoming() {
-        let mut stream = stream?;
-        let mut line = String::new();
-        BufReader::new(&stream).read_line(&mut line)?;
-        let resp = match serde_json::from_str::<Request>(&line) {
-            Ok(req) => handle(&mut history, store.as_deref(), req),
-            Err(e) => Response::Error { message: format!("bad request: {e}") },
-        };
-        serde_json::to_writer(&mut stream, &resp)?;
-        stream.write_all(b"\n")?;
+    let result = match river::connect(history.clone(), store.clone()) {
+        Ok((queue, state)) => {
+            listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+            eprintln!("aiwm: managing windows");
+            river::run(queue, state, &listener)
+        }
+        Err(e) => {
+            eprintln!("aiwm: not managing windows: {e}");
+            eprintln!("aiwm: serving config only");
+            let mut run = |_| Err("aiwm is not managing windows (not running under river)".into());
+            loop {
+                ipc::serve(&listener, &mut history, store.as_deref(), &mut run);
+            }
+        }
+    };
+    let _ = std::fs::remove_file(&path);
+    result
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("aiwm: {e}");
+            ExitCode::FAILURE
+        }
     }
-    Ok(())
 }
